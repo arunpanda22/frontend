@@ -38,9 +38,9 @@ export const FLIPKART_NAV_SECTIONS: FlipkartNavSection[] = [
       { name: 'Command Center', href: FLIPKART_HOME_HREF },
       { name: 'Search Terms', href: `${FLIPKART_BASE_PATH}/search-terms` },      // SearchTermsReport
       { name: 'Keyword Analytics',  href: `${FLIPKART_BASE_PATH}/keywords` },         // KeywordTargetingReport
-      // Added as each page is built (one fact table per page):
-      //   { name: 'Campaign Analytics', href: `${FLIPKART_BASE_PATH}/campaigns` },        // CampaignReport
-      //   { name: 'Placement Analytics', href: `${FLIPKART_BASE_PATH}/placements` },      // PlacementsReport
+      { name: 'Optimizer',  href: `${FLIPKART_BASE_PATH}/optimizer` },         
+      { name: 'Settings',  href: `${FLIPKART_BASE_PATH}/settings` },         
+
     ],
   },
 ]

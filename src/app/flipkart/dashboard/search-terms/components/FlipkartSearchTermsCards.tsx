@@ -18,7 +18,7 @@
  *   - The backend sends 100 when the previous value was 0 and the current one is above 0 (it cannot divide by
  *     zero); that is shown as the text "New", not as a fake +100%.
  *   - If the periods cover a different number of days the changes are not like-for-like;
- *     FlipkartSearchTermsDataNotice warns about that above the cards.
+ *     (The data-notice banners were removed: search-term data is stored per month, so day-level gaps are expected.)
  *
  * MetricsCard's `changeType` values are produced by toChangeType() in flipkart-search-terms-utils.ts (the one
  * assumption to check if the badges look wrong).

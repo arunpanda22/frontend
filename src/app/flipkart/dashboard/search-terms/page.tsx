@@ -22,12 +22,11 @@
  * LAYOUT (top to bottom)
  *   1. Header card with the month range picker
  *   2. Filters: campaign + min clicks
- *   3. Data notice (renders nothing when the data looks complete)
- *   4. Performance Snapshot   -> FlipkartSearchTermsCards
- *   5. Search Term Health     -> FlipkartSearchTermClassificationChart (click a class to filter the table)
- *   6. Top Search Terms       -> FlipkartTopSearchTerms
- *   7. Search term table      -> FlipkartSearchTermsTable
- *   8. Detail modal           -> FlipkartSearchTermDetailModal (monthly trend)
+ *   3. Performance Snapshot   -> FlipkartSearchTermsCards
+ *   4. Search Term Health     -> FlipkartSearchTermClassificationChart (click a class to filter the table)
+ *   5. Top Search Terms       -> FlipkartTopSearchTerms
+ *   6. Search term table      -> FlipkartSearchTermsTable
+ *   7. Detail modal           -> FlipkartSearchTermDetailModal (monthly trend)
  *
  * STATE OWNED HERE: monthRange, campaignId, minClicks, classification, selectedTerm.
  *
@@ -46,7 +45,6 @@ import {
   type MonthRange,
 } from "@/app/flipkart/dashboard/keywords/utils/keywordDates";
 import FlipkartSearchTermsFilters from "./components/FlipkartSearchTermsFilters";
-import FlipkartSearchTermsDataNotice from "./components/FlipkartSearchTermsDataNotice";
 import FlipkartSearchTermsCards from "./components/FlipkartSearchTermsCards";
 import FlipkartSearchTermClassificationChart from "./components/FlipkartSearchTermClassificationChart";
 import FlipkartTopSearchTerms from "./components/FlipkartTopSearchTerms";
@@ -90,14 +88,6 @@ export default function FlipkartSearchTermsPage() {
           onCampaignChange={setCampaignId}
           minClicks={minClicks}
           onMinClicksChange={setMinClicks}
-        />
-
-        <FlipkartSearchTermsDataNotice
-          startDate={startDate}
-          endDate={endDate}
-          adsTenant={ADS_TENANT}
-          campaignId={campaignId}
-          minClicks={minClicks}
         />
 
         <div className="flex flex-col">
