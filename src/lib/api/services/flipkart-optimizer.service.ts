@@ -24,6 +24,12 @@ import { apiClient } from "@/lib/api/config";
 
 const FLIPKART_OPTIMIZER_BASE = "/api/v1/fk/optimizer";
 
+/**
+ * The rerun request stays open while the Lambdas run. Must be longer than the backend's
+ * FLIPKART_LAMBDA_WAIT_SECONDS (default 180s), or the browser gives up before the answer.
+ */
+const RERUN_REQUEST_TIMEOUT_MS = 200_000;
+
 // ---------------------------------------------------------------------------
 // Shared types (re-exported by the page's utils/types.ts)
 // ---------------------------------------------------------------------------
@@ -113,6 +119,25 @@ export interface CampaignOverrideItem {
   is_excluded: boolean;
   custom_target_roas: number | null;
   effective_target_roas: number;
+}
+
+export type PushType = "placement" | "search_terms";
+
+/** What the rerun panel sends. Min bid is not exposed yet. */
+export interface RerunValues {
+  targetRoas: number;
+  lookbackDays: number;
+}
+
+export interface RerunResponse {
+  /** Lambdas that finished successfully. */
+  succeeded: PushType[];
+  /** Lambdas that failed, with the reason. */
+  failed: Partial<Record<PushType, string>>;
+  /** Lambdas still running when the server stopped waiting. Not a success yet. */
+  pending: PushType[];
+  target_roas: number;
+  lookback_days: number | null;
 }
 
 export interface FlipkartOptimizerConfigResponse {
@@ -289,6 +314,9 @@ function unwrapResponse<T>(payload: unknown, requiredKeys: string[], endpoint: s
  * validation errors (`{ field: ["message"] }`), from an axios-style `error.response.data`.
  */
 export function getErrorMessage(e: unknown): string {
+  if (isRecord(e) && (e.code === "ECONNABORTED" || e.code === "ETIMEDOUT")) {
+    return "The server took too long to answer. The rerun may still be running; check the log in a few minutes.";
+  }
   const data = isRecord(e) && isRecord(e.response) ? e.response.data : undefined;
   if (isRecord(data)) {
     if (typeof data.error === "string") return data.error;
@@ -365,14 +393,6 @@ export const flipkartOptimizerService = {
     return unwrapResponse<{ results: ApiRun[] }>(res.data, ["results"], "days").results.map(toRun);
   },
 
-  /** One run by uuid, for status polling after a rerun (its summary is not used). */
-  async getRun(runId: string, adsTenant?: string): Promise<Run> {
-    const res = await apiClient.get<unknown>(`${FLIPKART_OPTIMIZER_BASE}/runs/${runId}/`, {
-      params: adsParams(adsTenant),
-    });
-    return toRun({ ...unwrapResponse<ApiRun>(res.data, ["id", "status"], "runs/detail"), summary: null });
-  },
-
   /** Rows of one card for a day (first 1000); `dayId` is the run id from listRuns (YYYY-MM-DD). */
   async getRunRows(dayId: string, card: string, adsTenant?: string): Promise<ActionRow[]> {
     const res = await apiClient.get<unknown>(`${FLIPKART_OPTIMIZER_BASE}/days/${dayId}/rows/`, {
@@ -381,19 +401,19 @@ export const flipkartOptimizerService = {
     return unwrapResponse<{ rows: ApiRow[] }>(res.data, ["rows"], "runs/rows").rows.map(toActionRow);
   },
 
-  /** Starts a rerun. Returns the new run with status "running"; poll getRun until it changes. */
-  async startRerun(params: RunParams, runDate: string, adsTenant?: string): Promise<Run> {
+  /**
+   * Runs the placement and search-term generator Lambdas for today and resolves only after
+   * the backend has seen them finish (or stop waiting), so it can take minutes. Report success
+   * only when `failed` and `pending` are both empty. Nothing is applied by this call: a
+   * separate push applies the new files and the result shows up in listRuns afterwards.
+   */
+  async startRerun(values: RerunValues, adsTenant?: string): Promise<RerunResponse> {
     const res = await apiClient.post<unknown>(`${FLIPKART_OPTIMIZER_BASE}/runs/rerun/`, {
-      run_date: runDate,
-      target_roas: params.targetRoas,
-      lookback_days: params.lookbackDays,
-      min_bid: params.minBid,
-      no_sales_rest_factor: params.noSalesRestFactor,
-      add_exact_min_clicks: params.addExactMinClicks,
-      add_exact_min_units: params.addExactMinUnits,
+      target_roas: values.targetRoas,
+      lookback_days: values.lookbackDays,
       ...adsParams(adsTenant),
-    });
-    return toRun({ ...unwrapResponse<ApiRun>(res.data, ["id", "status"], "runs/rerun"), summary: null });
+    }, { timeout: RERUN_REQUEST_TIMEOUT_MS });
+    return unwrapResponse<RerunResponse>(res.data, ["succeeded", "failed", "pending"], "runs/rerun");
   },
 
   /** Downloads the day's Excel file through the authenticated client. */

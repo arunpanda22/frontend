@@ -9,6 +9,9 @@
 export type {
   ActionRow,
   CampaignOverrideItem,
+  PushType,
+  RerunResponse,
+  RerunValues,
   Run,
   RunParams,
   RunStatus,

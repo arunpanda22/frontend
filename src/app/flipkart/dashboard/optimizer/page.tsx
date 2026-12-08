@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, Loader2, RotateCw } from "lucide-react";
 import { DEFAULT_PARAMS } from "./utils/constants";
-import type { Card, Run, RunParams, TabKey } from "./utils/types";
+import type { Card, RerunValues, Run, TabKey } from "./utils/types";
 import { buildCards, totalsOf } from "./lib/derive";
 import { flipkartOptimizerService as api, getErrorMessage } from "@/lib/api/services/flipkart-optimizer.service";
 import RunSummary from "./components/RunSummary";
@@ -20,9 +20,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "st_harvest", label: "ST Harvest" },
 ];
 
-const POLL_MS = 3000;
-const POLL_TIMEOUT_MS = 10 * 60 * 1000;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const PUSH_LABELS: Record<string, string> = { placement: "Placement", search_terms: "Search terms" };
 
 /** Today and the 6 days before it, newest first, as YYYY-MM-DD in local time. */
 function lastSevenDates(): string[] {
@@ -82,6 +80,8 @@ export default function FlipkartOptimizationsPage() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [rerunning, setRerunning] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; warn: boolean } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [savedRoas, setSavedRoas] = useState<number | null>(null);
   const alive = useRef(true);
@@ -136,44 +136,56 @@ export default function FlipkartOptimizationsPage() {
     setSavedRoas(Number(config.target_roas));
   }, []);
 
-  const handleRerun = useCallback(
-    async (params: RunParams) => {
-      setRerunning(true);
-      setActionError(null);
-      try {
-        const started = await api.startRerun(params, date);
+  // The request stays open until both generator Lambdas have finished, so a success banner is
+  // only shown when both really succeeded. The generators only write files; a separate push
+  // applies them, so the new run still appears in the log a few minutes later.
+  const handleRerun = useCallback(async (values: RerunValues) => {
+    setRerunning(true);
+    setActionError(null);
+    setNotice(null);
+    try {
+      const res = await api.startRerun(values);
+      if (!alive.current) return;
+      const label = (t: string) => PUSH_LABELS[t] ?? t;
+      const failed = Object.entries(res.failed).map(([t, reason]) => `${label(t)} (${reason})`);
+      const pending = res.pending.map(label);
 
-        // The Lambda runs asynchronously: poll until it leaves "running".
-        const deadline = Date.now() + POLL_TIMEOUT_MS;
-        let latest = started;
-        while (latest.status === "running") {
-          if (Date.now() > deadline) {
-            throw new Error("The rerun is taking longer than expected. Check back in a few minutes.");
-          }
-          await sleep(POLL_MS);
-          if (!alive.current) return;
-          latest = await api.getRun(started.id);
+      if (failed.length === 0 && pending.length === 0) {
+        setNotice({
+          warn: false,
+          text: `Rerun completed with target ROAS ${values.targetRoas} and ${values.lookbackDays} lookback days. The new optimizations are applied automatically and will show in this log in a few minutes.`,
+        });
+      } else {
+        const parts: string[] = [];
+        if (res.succeeded.length > 0) parts.push(`${res.succeeded.map(label).join(" and ")} completed.`);
+        if (failed.length > 0) parts.push(`Failed: ${failed.join("; ")}.`);
+        if (pending.length > 0) {
+          parts.push(`${pending.join(" and ")} is still running. Check the log again in a few minutes.`);
         }
-
-        // is_current may have flipped, so reload the list instead of patching it.
-        const list = await api.listRuns(7);
-        if (!alive.current) return;
-        setRuns(list);
-
-        if (latest.status === "failed") {
-          setActionError(latest.errorMessage || "The rerun failed. The previous run is still current.");
-          return;
-        }
-        setSelectedRunId(latest.id);
-        setPanelOpen(false);
-      } catch (e) {
-        if (alive.current) setActionError(getErrorMessage(e));
-      } finally {
-        if (alive.current) setRerunning(false);
+        setNotice({ warn: true, text: parts.join(" ") });
       }
-    },
-    [date]
-  );
+      setPanelOpen(false);
+    } catch (e) {
+      if (alive.current) setActionError(getErrorMessage(e));
+    } finally {
+      if (alive.current) setRerunning(false);
+    }
+  }, []);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    setActionError(null);
+    try {
+      const list = await api.listRuns(7);
+      if (!alive.current) return;
+      setRuns(list);
+      setSelectedRunId(null);
+    } catch (e) {
+      if (alive.current) setActionError(getErrorMessage(e));
+    } finally {
+      if (alive.current) setRefreshing(false);
+    }
+  }, []);
 
   const handleDownload = async () => {
     if (!run || downloading) return;
@@ -205,7 +217,10 @@ export default function FlipkartOptimizationsPage() {
     );
   }
 
-  const panelInitial: RunParams = run?.params ?? { ...DEFAULT_PARAMS, targetRoas: savedRoas ?? DEFAULT_PARAMS.targetRoas };
+  // Reruns always run for today (the Lambdas take no date), so the button is only live on today.
+  const isToday = date === dates[0];
+  const panelTargetRoas = run?.params.targetRoas ?? savedRoas ?? DEFAULT_PARAMS.targetRoas;
+  const panelLookbackDays = run?.params.lookbackDays ?? DEFAULT_PARAMS.lookbackDays;
 
   return (
     <div className="w-full space-y-6 p-6">
@@ -245,7 +260,9 @@ export default function FlipkartOptimizationsPage() {
           <button
             onClick={() => setPanelOpen((o) => !o)}
             aria-expanded={panelOpen}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            disabled={!isToday}
+            title={isToday ? undefined : "Reruns always run for today. Switch to today to start one."}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <RotateCw className="h-4 w-4" aria-hidden /> Rerun this day
           </button>
@@ -266,7 +283,8 @@ export default function FlipkartOptimizationsPage() {
         <RerunPanel
           key={run?.id ?? date}
           dateLabel={formatDate(date)}
-          initial={panelInitial}
+          initialTargetRoas={panelTargetRoas}
+          initialLookbackDays={panelLookbackDays}
           savedTargetRoas={savedRoas ?? DEFAULT_PARAMS.targetRoas}
           running={rerunning}
           onSubmit={handleRerun}
@@ -277,6 +295,26 @@ export default function FlipkartOptimizationsPage() {
       {actionError && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
           {actionError}
+        </div>
+      )}
+
+      {notice && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-2.5 text-sm ${
+            notice.warn
+              ? "border-amber-200 bg-amber-50 text-amber-900"
+              : "border-emerald-200 bg-emerald-50 text-emerald-900"
+          }`}
+        >
+          <span>{notice.text}</span>
+          <button
+            onClick={handleRefresh}
+            disabled={refreshing}
+            className="inline-flex items-center gap-1.5 font-medium underline hover:no-underline disabled:opacity-50"
+          >
+            {refreshing && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
+            Check for new results
+          </button>
         </div>
       )}
 
@@ -315,7 +353,8 @@ export default function FlipkartOptimizationsPage() {
 
       {!run ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-          No optimization ran on {formatDate(date, true)}. You can start one with &ldquo;Rerun this day&rdquo;.
+          No optimization ran on {formatDate(date, true)}.
+          {isToday && <> You can start one with &ldquo;Rerun this day&rdquo;.</>}
         </div>
       ) : (
         <>
