@@ -1,11 +1,54 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ChevronDown, Loader2 } from "lucide-react";
+import {
+  Ban,
+  ChevronDown,
+  ChevronsUp,
+  Loader2,
+  PlusCircle,
+  Search,
+  SlidersHorizontal,
+  TrendingDown,
+  TrendingUp,
+  type LucideIcon,
+} from "lucide-react";
 import type { ActionRow, Card } from "../utils/types";
 import { inr } from "../lib/derive";
 import { flipkartOptimizerService as api, getErrorMessage } from "@/lib/api/services/flipkart-optimizer.service";
 import CardDetails from "./CardDetails";
+
+function iconFor(key: string): LucideIcon {
+  if (key === "st_negate") return Ban;
+  if (key === "st_add_exact") return PlusCircle;
+  if (key === "top_of_search_multiplier") return ChevronsUp;
+  if (key === "rest_of_search_no_sales") return Search;
+  if (key.endsWith("_down")) return TrendingDown;
+  if (key.endsWith("_up")) return TrendingUp;
+  return SlidersHorizontal;
+}
+
+/** Same pill as the campaign summary card: tinted background, coloured dot, bold label. */
+function StatusBadge({ card }: { card: Card }) {
+  let color = "bg-green-100 text-green-700";
+  let dot = "bg-green-500";
+  let label = "Done";
+  if (card.failed > 0) {
+    color = "bg-red-100 text-red-700";
+    dot = "bg-red-500";
+    label = `${card.failed} failed`;
+  } else if (card.pending > 0 && card.applied === 0) {
+    color = "bg-yellow-100 text-yellow-700";
+    dot = "bg-yellow-500";
+    label = "Pending";
+  }
+  return (
+    <span className={`inline-flex h-fit shrink-0 items-center px-2 py-0.5 rounded-full text-xs font-semibold ${color}`}>
+      <span className={`w-2 h-2 rounded-full mr-1 ${dot}`}></span>
+      {label}
+    </span>
+  );
+}
 
 export default function OptimizationCard({ card, runId }: { card: Card; runId: string }) {
   const [open, setOpen] = useState(false);
@@ -13,6 +56,7 @@ export default function OptimizationCard({ card, runId }: { card: Card; runId: s
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isSavings = card.impactType === "savings";
+  const Icon = iconFor(card.key);
 
   const toggle = async () => {
     const next = !open;
@@ -30,52 +74,39 @@ export default function OptimizationCard({ card, runId }: { card: Card; runId: s
   };
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5">
-      <header className="flex items-start justify-between gap-3">
-        <h3 className="min-w-0 text-base leading-snug text-slate-800">
-          <span
-            className={`font-semibold ${card.verbTone === "danger" ? "text-red-600" : "text-emerald-700"}`}
-          >
-            {card.verb}
-          </span>{" "}
-          {card.title}
-        </h3>
-        {card.failed > 0 ? (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
-            {card.failed} failed
-          </span>
-        ) : card.pending > 0 && card.applied === 0 ? (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
-            Pending
-          </span>
-        ) : (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
-            <Check className="h-3.5 w-3.5" aria-hidden /> Done
-          </span>
-        )}
+    <section className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-6">
+      <header className="flex items-start gap-3">
+        <span
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white ${
+            card.side === "increase" ? "bg-gold-400" : "bg-ocean-300"
+          }`}
+        >
+          <Icon className="h-5 w-5" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="font-bold leading-snug">
+            <span className={card.verbTone === "danger" ? "text-red-600" : "text-green-700"}>{card.verb}</span>{" "}
+            {card.title}
+          </h3>
+          {card.condition && <p className="mt-1 text-xs text-gray-500">{card.condition}</p>}
+        </div>
+        <StatusBadge card={card} />
       </header>
-      {card.condition && <p className="mt-1 text-sm text-slate-500">{card.condition}</p>}
 
-      <dl className="mt-4 grid grid-cols-3 divide-x divide-slate-200 rounded-lg border border-slate-200 bg-slate-50/50">
+      <dl className="mt-4 grid grid-cols-3 gap-3">
         {card.metrics.map((m) => (
-          <div key={m.label} className="px-3 py-2.5">
-            <dt className="text-xs text-slate-500">{m.label}</dt>
-            <dd
-              className={`mt-0.5 text-base font-semibold tabular-nums ${
-                m.negative ? "text-red-600" : "text-slate-800"
-              }`}
-            >
-              {m.value}
-            </dd>
+          <div key={m.label} className="bg-white border border-gray-100 rounded-xl p-3 shadow-sm">
+            <dt className="text-xs text-gray-500">{m.label}</dt>
+            <dd className={`mt-1 text-lg font-bold tabular-nums ${m.negative ? "text-red-600" : ""}`}>{m.value}</dd>
           </div>
         ))}
       </dl>
 
-      <footer className="mt-3 flex items-center justify-between gap-3">
+      <footer className="mt-4 flex items-center justify-between gap-3">
         <button
           onClick={toggle}
           aria-expanded={open}
-          className="inline-flex items-center gap-1 text-sm font-medium text-indigo-600 hover:text-indigo-800"
+          className="inline-flex items-center gap-1 text-sm font-medium text-gray-700 hover:text-gray-900"
         >
           {open ? "Hide details" : "View details"}
           <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
@@ -83,10 +114,10 @@ export default function OptimizationCard({ card, runId }: { card: Card; runId: s
 
         {card.impact != null && card.impactType && (
           <div className="text-right">
-            <div className={`text-xs ${isSavings ? "text-blue-600" : "text-emerald-600"}`}>
-              {isSavings ? "Estimated Savings / day" : "Estimated Earnings / day"}
+            <div className={`text-xs ${isSavings ? "text-blue-600" : "text-green-600"}`}>
+              {isSavings ? "Estimated savings / day" : "Estimated earnings / day"}
             </div>
-            <div className={`text-lg font-bold ${isSavings ? "text-blue-600" : "text-emerald-600"}`}>
+            <div className={`text-lg font-bold ${isSavings ? "text-blue-600" : "text-green-600"}`}>
               + {inr(card.impact)}
             </div>
           </div>
@@ -94,7 +125,7 @@ export default function OptimizationCard({ card, runId }: { card: Card; runId: s
       </footer>
 
       {open && loading && (
-        <div className="mt-3 flex items-center gap-2 text-sm text-slate-500">
+        <div className="mt-3 flex items-center gap-2 text-sm text-gray-500">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading details…
         </div>
       )}

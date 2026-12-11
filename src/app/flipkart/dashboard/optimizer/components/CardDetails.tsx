@@ -14,8 +14,8 @@ function headers(variant: DetailVariant): { label: string; right?: boolean }[] {
     return [
       { label: "Campaign / Ad group" },
       { label: "Placement" },
-      { label: "Spend", right: true },
-      { label: "Units", right: true },
+      { label: "Spend / day", right: true },
+      { label: "Units / day", right: true },
       { label: "ROAS", right: true },
       { label: "Bid change", right: true },
     ];
@@ -23,15 +23,15 @@ function headers(variant: DetailVariant): { label: string; right?: boolean }[] {
     return [
       { label: "Campaign / Ad group" },
       { label: "Search term" },
-      { label: "Clicks", right: true },
-      { label: "Spend", right: true },
-      { label: "Units", right: true },
+      { label: "Clicks / day", right: true },
+      { label: "Spend / day", right: true },
+      { label: "Units / day", right: true },
     ];
   return [
     { label: "Campaign / Ad group" },
     { label: "Search term" },
-    { label: "Clicks", right: true },
-    { label: "Units", right: true },
+    { label: "Clicks / day", right: true },
+    { label: "Units / day", right: true },
     { label: "ROAS", right: true },
     { label: "Exact bid", right: true },
   ];
@@ -39,8 +39,9 @@ function headers(variant: DetailVariant): { label: string; right?: boolean }[] {
 
 const entity = (r: ActionRow): ReactNode => (
   <div className="leading-tight">
-    <div className="font-mono text-xs text-slate-700">{r.campaignId}</div>
-    <div className="font-mono text-xs text-slate-400">{r.adGroupId}</div>
+    {r.campaignName && <div className="text-xs font-medium text-gray-800">{r.campaignName}</div>}
+    <div className="font-mono text-xs text-gray-700">{r.campaignId}</div>
+    <div className="font-mono text-xs text-gray-400">{r.adGroupId}</div>
   </div>
 );
 
@@ -71,12 +72,12 @@ export default function CardDetails({ rows, variant }: { rows: ActionRow[]; vari
   const visible = showAll ? rows : rows.slice(0, PAGE);
 
   return (
-    <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200">
+    <div className="mt-4 overflow-x-auto rounded-lg border border-gray-200">
       <table className="w-full text-xs">
         <thead>
-          <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
+          <tr className="border-b border-gray-200 bg-gray-50 text-xs uppercase text-gray-500">
             {heads.map((h) => (
-              <th key={h.label} className={`whitespace-nowrap px-3 py-2 font-medium ${h.right ? "text-right" : "text-left"}`}>
+              <th key={h.label} className={`whitespace-nowrap px-3 py-2.5 font-semibold ${h.right ? "text-right" : "text-left"}`}>
                 {h.label}
               </th>
             ))}
@@ -86,11 +87,11 @@ export default function CardDetails({ rows, variant }: { rows: ActionRow[]; vari
         <tbody>
           {visible.map((row, i) => (
             <Fragment key={i}>
-              <tr className="border-b border-slate-100 last:border-0">
+              <tr className="border-b border-gray-100 last:border-0 hover:bg-gray-50/70">
                 {cells(variant, row).map((c, j) => (
                   <td
                     key={j}
-                    className={`px-3 py-2 text-slate-700 ${heads[j].right ? "whitespace-nowrap text-right tabular-nums" : ""}`}
+                    className={`px-3 py-2 text-gray-700 ${heads[j].right ? "whitespace-nowrap text-right tabular-nums" : ""}`}
                   >
                     {c}
                   </td>
@@ -99,7 +100,7 @@ export default function CardDetails({ rows, variant }: { rows: ActionRow[]; vari
                   {row.debug && (
                     <button
                       onClick={() => setWhyOpen(whyOpen === i ? null : i)}
-                      className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                      className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
                       aria-label="Show how this change was calculated"
                       aria-expanded={whyOpen === i}
                     >
@@ -109,8 +110,8 @@ export default function CardDetails({ rows, variant }: { rows: ActionRow[]; vari
                 </td>
               </tr>
               {whyOpen === i && (
-                <tr className="border-b border-slate-100 bg-slate-50">
-                  <td colSpan={heads.length + 1} className="px-3 py-2 font-mono text-xs text-slate-600">
+                <tr className="border-b border-gray-100 bg-gray-50">
+                  <td colSpan={heads.length + 1} className="px-3 py-2 font-mono text-xs text-gray-600">
                     {row.debug.split(" | ").map((step, k) => (
                       <div key={k}>{step}</div>
                     ))}
@@ -124,7 +125,7 @@ export default function CardDetails({ rows, variant }: { rows: ActionRow[]; vari
       {rows.length > PAGE && (
         <button
           onClick={() => setShowAll((s) => !s)}
-          className="w-full border-t border-slate-200 py-2 text-sm text-indigo-600 hover:bg-slate-50"
+          className="w-full border-t border-gray-200 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
         >
           {showAll ? "Show fewer" : `Show all ${rows.length}`}
         </button>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, Loader2, Plus, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Loader2, Plus, Settings2, Trash2 } from "lucide-react";
 import { flipkartOptimizerService as api, getErrorMessage } from "@/lib/api/services/flipkart-optimizer.service";
 
 type Mode = "exclude" | "custom";
@@ -24,8 +24,21 @@ const toSaved = (r: Row): Saved =>
   r.mode === "exclude" ? { mode: "exclude", roas: null } : { mode: "custom", roas: Number(r.roas) };
 const same = (a: Saved, b: Saved) => a.mode === b.mode && a.roas === b.roas;
 
-export default function CampaignOverrides() {
-  const [open, setOpen] = useState(false);
+interface Props {
+  /**
+   * Start expanded. The settings modal passes `true` so the exceptions table is visible
+   * straight away; the collapsed header is still clickable to hide it.
+   */
+  defaultOpen?: boolean;
+}
+
+/**
+ * Per-campaign exceptions to the account target ROAS: exclude a campaign from the optimizer or
+ * give it its own target ROAS. Loads its own data on mount, so it refetches each time the
+ * settings modal opens (the modal unmounts it on close; unsaved edits are discarded).
+ */
+export default function CampaignOverrides({ defaultOpen = false }: Props = {}) {
+  const [open, setOpen] = useState(defaultOpen);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
@@ -156,44 +169,50 @@ export default function CampaignOverrides() {
   };
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-6 py-4">
+    <section className="bg-white border border-gray-200 rounded-2xl min-w-0">
       <button
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        className="flex w-full items-center justify-between gap-3 text-left"
+        className="flex w-full items-center gap-3 p-4 sm:p-6 text-left"
       >
-        <span>
-          <span className="text-sm font-medium text-slate-700">Campaign exceptions</span>
-          <span className="ml-2 text-xs text-slate-500">
-            {loading ? "Loading…" : savedCount === 0 ? "None" : `${savedCount} set`}
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gold-400 text-white">
+          <Settings2 className="h-5 w-5" aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-bold text-lg">Campaign exceptions</span>
+          <span className="block text-xs text-gray-500">
+            {loading
+              ? "Loading…"
+              : savedCount === 0
+                ? "No exceptions. Every campaign uses the account target ROAS."
+                : `${savedCount} campaign${savedCount === 1 ? "" : "s"} excluded or on a custom ROAS`}
           </span>
         </span>
-        <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${open ? "rotate-180" : ""}`}
+          aria-hidden
+        />
       </button>
 
       {open && (
-        <div className="mt-4">
-          <p className="max-w-2xl text-xs text-slate-500">
-            Paste a campaign ID, then either exclude it from the optimization or give it its own target
-            ROAS. A custom ROAS wins over the account value, including in reruns.
+        <div className="border-t border-gray-100 px-4 pb-4 pt-4 sm:px-6 sm:pb-6">
+          <p className="max-w-2xl text-xs text-gray-500">
+            Paste a campaign ID, then either exclude it from the optimization or give it its own target ROAS. A
+            custom ROAS wins over the account value, including in reruns.
           </p>
 
           {loadError && <p className="mt-3 text-sm text-red-600">{loadError}</p>}
 
           {!loadError && (
             <>
-              {rows.length === 0 ? (
-                <p className="mt-4 text-sm text-slate-500">
-                  No exceptions. Every campaign uses the account target ROAS.
-                </p>
-              ) : (
+              {rows.length > 0 && (
                 <div className="mt-4 overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="text-left text-xs text-slate-500">
-                        <th className="pb-2 pr-3 font-medium">Campaign ID</th>
-                        <th className="pb-2 pr-3 font-medium">Setting</th>
-                        {hasCustom && <th className="pb-2 pr-3 font-medium">Custom target ROAS</th>}
+                      <tr className="text-left">
+                        <th className="pb-2 pr-3 text-xs font-semibold uppercase text-gray-500">Campaign ID</th>
+                        <th className="pb-2 pr-3 text-xs font-semibold uppercase text-gray-500">Setting</th>
+                        {hasCustom && <th className="pb-2 pr-3 text-xs font-semibold uppercase text-gray-500">Custom target ROAS</th>}
                         <th className="w-8" />
                       </tr>
                     </thead>
@@ -211,20 +230,20 @@ export default function CampaignOverrides() {
                                 placeholder="Paste campaign ID"
                                 spellCheck={false}
                                 aria-label="Campaign ID"
-                                className="w-56 rounded-md border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                                className="rounded-lg border border-gray-300 bg-white px-3 text-gray-900 placeholder:text-gray-400 focus:border-gold-400 focus:outline-none h-9 w-56 font-mono text-xs"
                               />
-                              {name && <div className="mt-0.5 max-w-[14rem] truncate text-xs text-slate-500">{name}</div>}
+                              {name && <div className="mt-1 max-w-[14rem] truncate text-xs text-gray-500">{name}</div>}
                               {unknown && !r.error && (
-                                <div className="mt-0.5 text-xs text-amber-600">Not found in this ad account</div>
+                                <div className="mt-1 text-xs text-yellow-700">Not found in this ad account</div>
                               )}
-                              {r.error && <div className="mt-0.5 max-w-[14rem] text-xs text-red-600">{r.error}</div>}
+                              {r.error && <div className="mt-1 max-w-[14rem] text-xs text-red-600">{r.error}</div>}
                             </td>
                             <td className="pb-3 pr-3">
                               <select
                                 value={r.mode}
                                 onChange={(e) => update(r.key, { mode: e.target.value as Mode })}
                                 aria-label="Setting"
-                                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-slate-800 focus:border-indigo-500 focus:outline-none"
+                                className="rounded-lg border border-gray-300 bg-white px-3 text-gray-900 placeholder:text-gray-400 focus:border-gold-400 focus:outline-none h-9 text-sm"
                               >
                                 <option value="exclude">Exclude from optimization</option>
                                 <option value="custom">Custom target ROAS</option>
@@ -241,7 +260,7 @@ export default function CampaignOverrides() {
                                     onChange={(e) => update(r.key, { roas: e.target.value })}
                                     placeholder="e.g. 8"
                                     aria-label="Custom target ROAS"
-                                    className="w-28 rounded-md border border-slate-300 px-3 py-1.5 text-slate-800 focus:border-indigo-500 focus:outline-none"
+                                    className="rounded-lg border border-gray-300 bg-white px-3 text-gray-900 placeholder:text-gray-400 focus:border-gold-400 focus:outline-none h-9 w-28 text-sm"
                                   />
                                 )}
                               </td>
@@ -250,7 +269,7 @@ export default function CampaignOverrides() {
                               <button
                                 onClick={() => remove(r.key)}
                                 aria-label="Remove row"
-                                className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-red-600"
+                                className="rounded-lg p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-red-600"
                               >
                                 <Trash2 className="h-4 w-4" />
                               </button>
@@ -263,23 +282,23 @@ export default function CampaignOverrides() {
                 </div>
               )}
 
-              <div className="mt-2 flex flex-wrap items-center gap-3">
+              <div className={`${rows.length > 0 ? "mt-1" : "mt-4"} flex flex-wrap items-center gap-3`}>
                 <button
                   onClick={add}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:border-slate-400"
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
                 >
                   <Plus className="h-4 w-4" aria-hidden /> Add campaign
                 </button>
                 <button
                   onClick={save}
                   disabled={!dirty || saving}
-                  className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-gold-400 px-3 text-sm font-semibold text-gray-900 transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
                   Save changes
                 </button>
                 {notice && (
-                  <span className="inline-flex items-center gap-1 text-sm text-emerald-700">
+                  <span className="inline-flex items-center gap-1 text-sm text-green-700">
                     <Check className="h-4 w-4" aria-hidden /> {notice}
                   </span>
                 )}
@@ -293,6 +312,6 @@ export default function CampaignOverrides() {
           )}
         </div>
       )}
-    </div>
+    </section>
   );
 }

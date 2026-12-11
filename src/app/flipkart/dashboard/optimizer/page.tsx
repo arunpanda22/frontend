@@ -1,17 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, Loader2, RotateCw } from "lucide-react";
+import { Download, Inbox, Loader2, RotateCw, Settings } from "lucide-react";
 import { DEFAULT_PARAMS } from "./utils/constants";
 import type { Card, RerunValues, Run, TabKey } from "./utils/types";
 import { buildCards, totalsOf } from "./lib/derive";
 import { flipkartOptimizerService as api, getErrorMessage } from "@/lib/api/services/flipkart-optimizer.service";
-import RunSummary from "./components/RunSummary";
-import RunPicker, { formatDate } from "./components/RunPicker";
+import Snapshot from "./components/Snapshot";
+import Notice from "./components/Notice";
+import { RunChips, RunDateSelect, formatDate } from "./components/RunPicker";
 import OptimizationCard from "./components/OptimizationCard";
 import RerunPanel from "./components/RerunPanel";
-import TargetRoasControl from "./components/TargetRoasControl";
-import CampaignOverrides from "./components/CampaignOverrides";
+import SettingsModal from "./components/SettingsModal";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "all", label: "All changes" },
@@ -50,22 +50,42 @@ function Column({
 }) {
   return (
     <section aria-label={title} className="min-w-0 space-y-4">
-      <div className="px-1">
-        <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
+      <div>
+        <h3 className="flex items-center gap-2 font-bold text-lg">
           <span className={`h-2.5 w-2.5 rounded-full ${dot}`} aria-hidden />
           {title}
-          <span className="text-sm font-normal text-slate-500">({cards.length})</span>
-        </h2>
-        <p className="text-sm text-slate-500">{subtitle}</p>
+          <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-600">
+            {cards.length}
+          </span>
+        </h3>
+        <p className="mt-0.5 text-sm text-gray-500">{subtitle}</p>
       </div>
       {cards.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+        <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-8 text-center text-sm text-gray-500">
           Nothing in this category for this run.
         </div>
       ) : (
         cards.map((c) => <OptimizationCard key={`${runId}-${c.key}`} card={c} runId={runId} />)
       )}
     </section>
+  );
+}
+
+function PageSkeleton() {
+  const block = "animate-pulse rounded-2xl bg-gray-100";
+  return (
+    <div className="w-full space-y-6 p-6" aria-busy="true" aria-label="Loading optimizations">
+      <div className={`${block} h-[88px]`} />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <div key={i} className={`${block} h-[84px]`} />
+        ))}
+      </div>
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <div className={`${block} h-64`} />
+        <div className={`${block} h-64`} />
+      </div>
+    </div>
   );
 }
 
@@ -78,6 +98,8 @@ export default function FlipkartOptimizationsPage() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [tab, setTab] = useState<TabKey>("all");
   const [panelOpen, setPanelOpen] = useState(false);
+  /** Settings dialog (account target ROAS + campaign exceptions), opened from the header bar. */
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [rerunning, setRerunning] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; warn: boolean } | null>(null);
@@ -130,6 +152,8 @@ export default function FlipkartOptimizationsPage() {
     setPanelOpen(false);
     setActionError(null);
   };
+
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
   const handleSaveRoas = useCallback(async (value: number) => {
     const config = await api.saveConfig(value);
@@ -200,19 +224,11 @@ export default function FlipkartOptimizationsPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center gap-2 p-6 text-sm text-slate-500">
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading optimizations…
-      </div>
-    );
-  }
+  if (loading) return <PageSkeleton />;
   if (loadError) {
     return (
       <div className="p-6">
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          Could not load the optimizer: {loadError}
-        </div>
+        <Notice tone="error">Could not load the optimizer: {loadError}</Notice>
       </div>
     );
   }
@@ -224,31 +240,28 @@ export default function FlipkartOptimizationsPage() {
 
   return (
     <div className="w-full space-y-6 p-6">
-      {/* Header: title + run picker + rerun */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-6 py-4">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">Daily Optimization</h1>
-          <p className="mt-0.5 text-sm text-slate-500">
-            {run
-              ? `Runs automatically every day. This run used target ROAS ${run.params.targetRoas.toFixed(2)}${run.trigger === "rerun" ? " (rerun)" : ""}.`
-              : "Runs automatically every day."}
-          </p>
+      {/*
+        Header.
+        Left: title + one chip per run of the selected day (trigger, time, target ROAS, current).
+              The chips replace the old "Runs automatically every day…" subtitle.
+        Right (action bar): date select, Excel export, Rerun, Settings.
+      */}
+      <header className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold">Daily Optimization</h1>
+          <div className="mt-1.5">
+            <RunChips
+              runs={runsForDate}
+              selectedRunId={run?.id ?? ""}
+              onSelectRun={setSelectedRunId}
+              emptyLabel="Runs automatically every day. No run for this date yet."
+            />
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <RunPicker
-            dates={dates}
-            date={date}
-            onDateChange={changeDate}
-            runs={runsForDate}
-            selectedRunId={run?.id ?? ""}
-            onSelectRun={setSelectedRunId}
-          />
+          <RunDateSelect dates={dates} date={date} onDateChange={changeDate} />
           {run?.hasFile && (
-            <button
-              onClick={handleDownload}
-              disabled={downloading}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:border-slate-400 disabled:opacity-50"
-            >
+            <button onClick={handleDownload} disabled={downloading} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50">
               {downloading ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
               ) : (
@@ -258,26 +271,26 @@ export default function FlipkartOptimizationsPage() {
             </button>
           )}
           <button
-            onClick={() => setPanelOpen((o) => !o)}
-            aria-expanded={panelOpen}
+            onClick={() => {
+              setActionError(null);
+              setPanelOpen(true);
+            }}
+            aria-haspopup="dialog"
             disabled={!isToday}
             title={isToday ? undefined : "Reruns always run for today. Switch to today to start one."}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-gold-400 px-4 text-sm font-semibold text-gray-900 transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <RotateCw className="h-4 w-4" aria-hidden /> Rerun this day
           </button>
+          <button
+            onClick={() => setSettingsOpen(true)}
+            aria-haspopup="dialog"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+          >
+            <Settings className="h-4 w-4" aria-hidden /> Settings
+          </button>
         </div>
-      </div>
-
-      {/* Account-level target ROAS */}
-      {savedRoas !== null && (
-        <div className="rounded-xl border border-slate-200 bg-white px-6 py-4">
-          <TargetRoasControl saved={savedRoas} onSave={handleSaveRoas} />
-        </div>
-      )}
-
-      {/* Per-campaign exclusion / custom ROAS */}
-      <CampaignOverrides />
+      </header>
 
       {panelOpen && (
         <RerunPanel
@@ -285,111 +298,122 @@ export default function FlipkartOptimizationsPage() {
           dateLabel={formatDate(date)}
           initialTargetRoas={panelTargetRoas}
           initialLookbackDays={panelLookbackDays}
-          savedTargetRoas={savedRoas ?? DEFAULT_PARAMS.targetRoas}
           running={rerunning}
+          error={actionError}
           onSubmit={handleRerun}
-          onCancel={() => setPanelOpen(false)}
+          onCancel={() => {
+            setPanelOpen(false);
+            setActionError(null);
+          }}
         />
       )}
 
-      {actionError && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
-          {actionError}
-        </div>
+      {settingsOpen && (
+        <SettingsModal savedRoas={savedRoas} onSaveRoas={handleSaveRoas} onClose={closeSettings} />
       )}
 
+      {/* Messages */}
+      {actionError && !panelOpen && <Notice tone="error">{actionError}</Notice>}
       {notice && (
-        <div
-          className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-2.5 text-sm ${
-            notice.warn
-              ? "border-amber-200 bg-amber-50 text-amber-900"
-              : "border-emerald-200 bg-emerald-50 text-emerald-900"
-          }`}
-        >
-          <span>{notice.text}</span>
-          <button
-            onClick={handleRefresh}
-            disabled={refreshing}
-            className="inline-flex items-center gap-1.5 font-medium underline hover:no-underline disabled:opacity-50"
-          >
-            {refreshing && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
-            Check for new results
-          </button>
-        </div>
-      )}
-
-      {run && !run.isCurrent && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
-          <span>
-            {run.status === "failed"
-              ? "This run failed."
-              : "You are viewing an earlier run. It was replaced by a later run for this day."}
-          </span>
-          {currentRun && (
+        <Notice
+          tone={notice.warn ? "warning" : "success"}
+          action={
             <button
-              onClick={() => setSelectedRunId(currentRun.id)}
-              className="font-medium text-amber-900 underline hover:no-underline"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold underline underline-offset-2 hover:no-underline disabled:opacity-50"
             >
-              View current run
+              {refreshing && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
+              Check for new results
             </button>
-          )}
-        </div>
+          }
+        >
+          {notice.text}
+        </Notice>
       )}
-      {run?.status === "failed" && run.errorMessage && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
-          {run.errorMessage}
-        </div>
+      {run && !run.isCurrent && (
+        <Notice
+          tone="warning"
+          action={
+            currentRun && (
+              <button
+                onClick={() => setSelectedRunId(currentRun.id)}
+                className="text-sm font-semibold underline underline-offset-2 hover:no-underline"
+              >
+                View current run
+              </button>
+            )
+          }
+        >
+          {run.status === "failed"
+            ? "This run failed."
+            : "You are viewing an earlier run. It was replaced by a later run for this day."}
+        </Notice>
       )}
+      {run?.status === "failed" && run.errorMessage && <Notice tone="error">{run.errorMessage}</Notice>}
       {run?.status === "partial" && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
+        <Notice tone="warning">
           Some changes in this run could not be applied. Failed items are marked on their cards.
-        </div>
+        </Notice>
       )}
       {run?.status === "running" && (
-        <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm text-indigo-900">
-          This run is still in progress. Reload the page in a minute to see its results.
+        <Notice tone="info">This run is still in progress. Reload the page in a minute to see its results.</Notice>
+      )}
+
+      {/* Snapshot */}
+      {run ? (
+        <section className="space-y-4">
+          <h2 className="text-xl font-bold">Optimization Snapshot</h2>
+          <Snapshot
+            actions={totals.actions}
+            byGroup={totals.byGroup}
+            unchanged={unchanged}
+            earnings={totals.earnings}
+            savings={totals.savings}
+            params={run.params}
+            startedAt={run.startedAt}
+          />
+        </section>
+      ) : (
+        <div className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 flex flex-col items-center gap-3 py-12 text-center">
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-ocean-300 text-white">
+            <Inbox className="h-6 w-6" aria-hidden />
+          </span>
+          <p className="text-sm text-gray-500">
+            No optimization ran on {formatDate(date, true)}.
+            {isToday && <> You can start one with &ldquo;Rerun this day&rdquo;.</>}
+          </p>
         </div>
       )}
 
-      {!run ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-          No optimization ran on {formatDate(date, true)}.
-          {isToday && <> You can start one with &ldquo;Rerun this day&rdquo;.</>}
-        </div>
-      ) : (
-        <>
-          {/* Summary */}
-          <div className="rounded-xl border border-slate-200 bg-white p-6">
-            <RunSummary
-              actions={totals.actions}
-              byGroup={totals.byGroup}
-              unchanged={unchanged}
-              earnings={totals.earnings}
-              savings={totals.savings}
-            />
-          </div>
-
-          {/* Filter tabs */}
-          <div role="tablist" aria-label="Changes by type" className="flex flex-wrap gap-2">
-            {TABS.map((t) => {
-              const active = tab === t.key;
-              return (
-                <button
-                  key={t.key}
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setTab(t.key)}
-                  className={`rounded-lg border px-4 py-1.5 text-sm transition-colors ${
-                    active
-                      ? "border-indigo-600 bg-indigo-50 text-indigo-700"
-                      : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"
-                  }`}
-                >
-                  {t.label}{" "}
-                  <span className={active ? "text-indigo-700" : "text-violet-600"}>({countFor(t.key)})</span>
-                </button>
-              );
-            })}
+      {/* Changes */}
+      {run && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xl font-bold">Changes Made</h2>
+            <div
+              role="tablist"
+              aria-label="Changes by type"
+              className="inline-flex flex-wrap gap-1 rounded-lg border border-gray-200 bg-white p-1"
+            >
+              {TABS.map((t) => {
+                const active = tab === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setTab(t.key)}
+                    className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                      active ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-100"
+                    }`}
+                  >
+                    {t.label}{" "}
+                    <span className={active ? "text-gold-400" : "text-gray-400"}>{countFor(t.key)}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Two columns: increasing on the left, decreasing on the right */}
@@ -397,7 +421,7 @@ export default function FlipkartOptimizationsPage() {
             <Column
               title="Increased"
               subtitle="Bids raised and keywords added to get more reach and sales"
-              dot="bg-emerald-500"
+              dot="bg-green-500"
               cards={increasing}
               runId={run.id}
             />
@@ -409,7 +433,7 @@ export default function FlipkartOptimizationsPage() {
               runId={run.id}
             />
           </div>
-        </>
+        </section>
       )}
     </div>
   );
