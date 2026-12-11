@@ -147,6 +147,7 @@ export interface KeywordTrendResponse {
 
 export type KeywordCampaignSort =
   | "campaign_name"
+  | "status"
   | "keywords"
   | "impressions"
   | "clicks"

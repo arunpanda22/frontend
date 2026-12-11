@@ -10,6 +10,10 @@
  * Data: GET keywords/campaigns/ through useKeywordCampaigns (headers only; each card loads its own body when opened).
  * Search and sort run on the server; the previous list stays on screen (dimmed) while a new one loads.
  *
+ * DEFAULT SORT
+ * Status, ascending: LIVE, FUND_INSUFFICIENT, TOTAL_BUDGET_MET, PAUSED, ABORTED (the order itself is defined by the
+ * backend, keyword_campaigns.STATUS_ORDER). Inside a status the campaigns are ordered by spend, highest first.
+ *
  * BASELINE STRIP
  * The account baseline (CTR / CVR / ROAS over all keyword data in the range) is shown above the list, because every
  * green / red badge on a card header is that campaign's difference from it.
@@ -28,6 +32,7 @@ interface FlipkartKeywordCampaignListProps {
 }
 
 const SORT_OPTIONS: { value: KeywordCampaignSort; label: string }[] = [
+  { value: "status", label: "Status" },
   { value: "spend", label: "Spend" },
   { value: "revenue", label: "Revenue" },
   { value: "roas", label: "ROAS" },
@@ -41,6 +46,14 @@ const SORT_OPTIONS: { value: KeywordCampaignSort; label: string }[] = [
   { value: "campaign_name", label: "Name" },
 ];
 
+const DEFAULT_SORT: KeywordCampaignSort = "status";
+const DEFAULT_ORDER: SortOrder = "asc";
+
+/** Text-like sorts start ascending (A-Z, LIVE first); numeric sorts start with the highest value first. */
+function defaultOrderFor(sort: KeywordCampaignSort): SortOrder {
+  return sort === "campaign_name" || sort === "status" ? "asc" : "desc";
+}
+
 export default function FlipkartKeywordCampaignList({
   startDate,
   endDate,
@@ -48,8 +61,8 @@ export default function FlipkartKeywordCampaignList({
 }: FlipkartKeywordCampaignListProps) {
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<KeywordCampaignSort>("spend");
-  const [order, setOrder] = useState<SortOrder>("desc");
+  const [sort, setSort] = useState<KeywordCampaignSort>(DEFAULT_SORT);
+  const [order, setOrder] = useState<SortOrder>(DEFAULT_ORDER);
 
   // Debounce the search box so typing does not send one request per key stroke.
   useEffect(() => {
@@ -99,7 +112,7 @@ export default function FlipkartKeywordCampaignList({
               onChange={(event) => {
                 const next = event.target.value as KeywordCampaignSort;
                 setSort(next);
-                setOrder(next === "campaign_name" ? "asc" : "desc");
+                setOrder(defaultOrderFor(next));
               }}
               className="border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs bg-white text-gray-700
                          focus:outline-none focus:ring-1 focus:ring-blue-300 cursor-pointer"
