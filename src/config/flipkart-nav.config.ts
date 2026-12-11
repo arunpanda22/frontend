@@ -39,7 +39,7 @@ export const FLIPKART_NAV_SECTIONS: FlipkartNavSection[] = [
       { name: 'Search Terms', href: `${FLIPKART_BASE_PATH}/search-terms` },      // SearchTermsReport
       { name: 'Keyword Analytics',  href: `${FLIPKART_BASE_PATH}/keywords` },         // KeywordTargetingReport
       { name: 'Optimizer',  href: `${FLIPKART_BASE_PATH}/optimizer` },         
-      { name: 'Settings',  href: `${FLIPKART_BASE_PATH}/settings` },         
+      // { name: 'Settings',  href: `${FLIPKART_BASE_PATH}/settings` },         
 
     ],
   },
